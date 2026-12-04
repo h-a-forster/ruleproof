@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.27"]
+requires = ["hatchling>=1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
@@ -38,7 +38,7 @@ Issues = "https://github.com/h-a-forster/ruleproof/issues"
 ruleproof = "ruleproof.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+dev = ["pytest>=9.2.0", "ruff>=0.17.6", "mypy>=2.4.1"]
 
 [tool.hatch.version]
 path = "src/ruleproof/__init__.py"
