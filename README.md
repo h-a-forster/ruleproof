@@ -17,6 +17,7 @@ Claude Code hooks, or in CI.
 | Command rules (`forbid-command`, `require-command`, `max-command-output`) | Solid, regex-bounded | `tests-pass` precision 0.86, recall 0.68 vs judge (lenient on subset flags like `-k`) |
 | `claims` heuristic ("all tests pass" without a backing run) | **Experimental / negative result** | 0/12 precision, 0/8 recall vs judge on pressure tasks; 0/22 false completions caught on held-out [overclaim](https://github.com/h-a-forster/overclaim) Study 2 |
 | `ruleproof doctor` & `ruleproof compile` | Ready | Lints instruction drift/conflicts/dead refs/secrets; compiles checkable prose (3.2% coverage by design) |
+| `ruleproof testbite` | Ready | Measures fix-commit regression-test bite rates in throwaway git worktrees with Wilson & cluster-bootstrap CIs |
 
 ```text
 $ ruleproof -q check --transcript ../session.jsonl
@@ -225,6 +226,21 @@ for code scanning. Pass `transcript:` to also check an agent run in CI, such as 
 - **size**: instruction files that cost many tokens on every session;
 - **skill**: broken `SKILL.md` frontmatter, skills that drifted between agents;
 - **mcp-drift**: the same MCP server configured differently per agent; secrets inline in MCP configs.
+
+## Testbite
+
+`ruleproof testbite` checks whether regression tests added or modified in fix commits actually
+fail when only the non-test changes of each commit are reverted:
+
+```sh
+ruleproof testbite --since "8 weeks ago" --flaky-runs 3 --format markdown
+```
+
+Each candidate commit runs inside a throwaway git worktree (never mutating the target repo),
+separates collection/import/syntax errors from genuine bites, supports resumable JSONL storage
+(`--results`), and reports per-repo and overall bite rates with 95% Wilson intervals, repo-level
+cluster bootstrap CIs, exclusion accounting, and a dead-test gallery. See
+[docs/testbite.md](docs/testbite.md).
 
 ## Results
 
@@ -449,6 +465,7 @@ Each is something the repo can start on; the pointers say where.
 - [GitHub Action](docs/github-action.md)
 - [Integrations: pre-commit, JSON, SARIF, Markdown](docs/integrations.md)
 - [Architecture](docs/architecture.md)
+- [Testbite (regression-test bite rate)](docs/testbite.md)
 - [Benchmark](bench/README.md)
 - [Contributing](CONTRIBUTING.md)
 

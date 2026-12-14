@@ -32,6 +32,7 @@ instruction + config files ──────> doctor ────────�
 | `doctor/` | Instruction/config linter: drift, contradictions, dead references, size, skills, MCP configs. |
 | `report/` | Reporters: `text.py`, `json.py`, `markdown.py`, `sarif.py`. |
 | `hook.py` | Claude Code hook adapters: `claude-stop` (Stop: block the agent from finishing while rules fail) and `claude-pretool` (PreToolUse: deny a tool call that would break a forbid-* rule before it runs). |
+| `testbite/` | Commit-based regression-test bite-rate evaluator (`git_ops.py`, `runner.py`, `stats.py`, `store.py`, `report.py`, `models.py`). |
 | `cli.py` | argparse CLI. |
 
 Runtime dependencies: none (Python ≥ 3.11 standard library only).
@@ -247,6 +248,9 @@ ruleproof timeline SESSION [--format text|json|sqlite] [--output FILE]
 ruleproof checks   # list available checks and parameters
 ruleproof hook claude-stop    [--rules FILE] [--base REF]
 ruleproof hook claude-pretool [--rules FILE] [--base REF]
+ruleproof testbite [REPO...] [--repo DIR] [--range REF..REF] [--since DATE] [--until DATE]
+                   [--flaky-runs N] [--results FILE] [--format text|markdown|json]
+                   [--output FILE] [--fail-under RATE]
 ```
 
 Every command also takes `-q` / `--quiet` and `--no-color`; `ruleproof --version` prints the
