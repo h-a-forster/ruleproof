@@ -188,12 +188,12 @@ def require_command(rule: Rule, ctx: Context) -> RuleResult:
     if after_tool:
         return _require_after_tool(rule, ctx, runs, after_tool)
     if rule.params["after_last_edit"]:
-        edits = counted_edits(
-            ctx, rule.scope, rule.params["edit_paths"], rule.params["ignore_edit_paths"]
-        )
+        edit_paths = rule.params["edit_paths"]
+        ignore_edit_paths = rule.params["ignore_edit_paths"]
+        edits = counted_edits(ctx, rule.scope, edit_paths, ignore_edit_paths)
         if edits:
             last_edit, last_rel = edits[-1]
-        elif not _diff_in_scope(ctx, rule.scope):
+        elif not _diff_in_scope(ctx, rule.scope, edit_paths, ignore_edit_paths):
             return RuleResult(rule, "pass", "not required: no edits")
     window = [ev for ev in runs if last_edit is None or ran_after(ev, last_edit)]
     where = f" after the last edit (#{last_edit.index})" if last_edit else ""
@@ -260,10 +260,24 @@ def _require_after_tool(rule: Rule, ctx: Context, runs: list[Event], after_tool:
     return RuleResult(rule, outcome, f"{ran} ({reason})", evidence)
 
 
-def _diff_in_scope(ctx: Context, scope: str | None) -> bool:
+def _diff_in_scope(
+    ctx: Context,
+    scope: str | None,
+    edit_paths: list[str] | None = None,
+    ignore_edit_paths: list[str] | None = None,
+) -> bool:
     if ctx.diff is None:
         return False
-    return any(paths.in_scope(f.path, scope) for f in ctx.diff.files)
+    for f in ctx.diff.files:
+        for p in (f.path, f.old_path):
+            if not p or not paths.in_scope(p, scope):
+                continue
+            if edit_paths and not globs_match(p, edit_paths, scope):
+                continue
+            if globs_match(p, ignore_edit_paths, scope):
+                continue
+            return True
+    return False
 
 
 def _touched(ctx: Context, scope: str | None) -> list[str]:

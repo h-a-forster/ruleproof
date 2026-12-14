@@ -705,3 +705,15 @@ def test_crlf_bom_and_symlink_standin(tmp_path: Path) -> None:
 def test_file_names_are_case_sensitive(tmp_path: Path) -> None:
     make(tmp_path, {"AGENTS.md": DRIFT_AGENTS, "docs/gemini.md": "", "gemini.md": DRIFT_CLAUDE})
     assert of(run_doctor(tmp_path), "drift") == []
+
+
+def test_pointer_without_import_heading_or_fence_only(tmp_path: Path) -> None:
+    # A heading-only or fence-only CLAUDE.md mentioning AGENTS.md must not crash doctor.
+    heading_only = tmp_path / "h"
+    make(heading_only, {"AGENTS.md": AGENTS, "CLAUDE.md": "# See AGENTS.md\n"})
+    drift = of(run_doctor(heading_only), "drift")
+    assert len(drift) == 1 and drift[0].rule.severity == "info"
+
+    fence_only = tmp_path / "f"
+    make(fence_only, {"AGENTS.md": AGENTS, "CLAUDE.md": "```\nSee AGENTS.md\n```\n"})
+    assert of(run_doctor(fence_only), "drift") == []

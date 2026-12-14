@@ -373,7 +373,12 @@ def cmd_timeline(args: argparse.Namespace) -> int:
     if args.format == "text":
         _shorten_edit_paths(session)
     if args.format == "sqlite":
-        write_sqlite([session], Path(args.output))
+        import sqlite3
+
+        try:
+            write_sqlite([session], Path(args.output))
+        except (OSError, sqlite3.Error) as exc:
+            raise ConfigError(f"cannot write {args.output}: {exc}") from None
         if not args.quiet:
             print(f"wrote {args.output}", file=sys.stderr)
         return EXIT_OK

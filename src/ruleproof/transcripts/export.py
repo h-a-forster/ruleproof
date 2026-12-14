@@ -121,6 +121,7 @@ def write_sqlite(sessions: list[Session], path: Path) -> None:
     A session is identified by its id and transcript path (two files can carry the same id);
     writing one again replaces its rows.
     """
+    path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path)) as conn:
         conn.execute("PRAGMA foreign_keys = ON")
         conn.executescript(_SCHEMA)

@@ -89,9 +89,11 @@ def icc_oneway(groups: list[list[int]]) -> float | None:
     grand = sum(sum(g) for g in groups) / n
     msb = sum(len(g) * (statistics.fmean(g) - grand) ** 2 for g in groups) / (k - 1)
     msw = sum(sum((x - statistics.fmean(g)) ** 2 for x in g) for g in groups) / (n - k)
-    if msb + (m0 - 1) * msw == 0:
+    denom = msb + (m0 - 1) * msw
+    if denom == 0:
         return None  # no variation at all
-    return (msb - msw) / (msb + (m0 - 1) * msw)
+    val = (msb - msw) / denom
+    return 0.0 if abs(val) < 1e-12 else val
 
 
 def kappa(pairs: list[tuple[bool, bool]]) -> float | None:

@@ -507,3 +507,14 @@ def test_validate_rejects_control_characters_in_regexes() -> None:
 def test_exclude_globs_are_validated() -> None:
     with pytest.raises(ConfigError, match=r"^ruleproof.toml:2: invalid glob pattern '\[z-a\]'"):
         parse_rules_toml('version = 1\nexclude = ["ok/", "[z-a]"]\n', "ruleproof.toml")
+
+
+def test_inline_annotation_preserves_backticks_in_values() -> None:
+    md = (
+        "- Never write inline backtick commands.\n"
+        '  <!-- ruleproof: demo-all id=no-bt pattern="`rm -rf`" -->\n'
+        'In code: `<!-- ruleproof: demo-all id=ignored pattern="x" -->`\n'
+    )
+    (r,) = parse_inline(md, "AGENTS.md")
+    assert r.id == "no-bt"
+    assert validate(r).params["pattern"] == "`rm -rf`"

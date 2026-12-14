@@ -109,3 +109,17 @@ def test_write_sqlite_adds_the_input_column_to_an_older_database(tmp_path: Path)
     with closing(sqlite3.connect(db)) as conn:
         rows = conn.execute("SELECT kind, input FROM events ORDER BY idx").fetchall()
     assert rows == [("user", ""), ("tool", '{"effort": "high"}')]
+
+
+def test_write_sqlite_creates_parents_and_cleans_tool_input_surrogates(tmp_path: Path) -> None:
+    from ruleproof.transcripts._util import finish
+
+    s = _session("s1", 1)
+    s.events.append(Event(1, EventKind.TOOL, "call", tool="Agent", input='{"x": "bad\ud800"}'))
+    finish(s)
+    db = tmp_path / "nested" / "dir" / "out.db"
+    write_sqlite([s], db)
+    with closing(sqlite3.connect(db)) as conn:
+        (stored,) = conn.execute("SELECT input FROM events WHERE kind = 'tool'").fetchone()
+    assert "\ufffd" in stored
+    assert to_json(s).encode("utf-8")

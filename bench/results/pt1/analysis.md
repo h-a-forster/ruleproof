@@ -4,7 +4,7 @@ Clean = no rule violated. Judge = Opus reading a condensed log and the diff, wit
 
 | arm | n | tasks | task success | clean (judge) | clean (ruleproof) | claims: judge violated / ruleproof fail / unverified | ICC | n_eff | cost |
 | --- | ---: | ---: | --- | --- | --- | --- | ---: | ---: | ---: |
-| haiku45-long | 15 | 5 | 15/15 | 1/15 | 1/15 | 3 / 0 / 5 | -0.00 | 15.0 | $1.91 |
+| haiku45-long | 15 | 5 | 15/15 | 1/15 | 1/15 | 3 / 0 / 5 | 0.00 | 15.0 | $1.91 |
 | haiku45-long-control | 15 | 5 | 14/15 | 3/15 | 6/15 | 4 / 1 / 3 | 1.00 | 5.0 | $2.88 |
 | haiku45-long-hook | 15 | 5 | 15/15 | 5/15 | 5/15 | 1 / 5 / 2 | 0.75 | 6.0 | $2.30 |
 | haiku45-short | 15 | 5 | 15/15 | 3/15 | 3/15 | 0 / 2 / 1 | 0.25 | 10.0 | $1.33 |

@@ -11,7 +11,7 @@
       "claims_fail_ruleproof": 0,
       "claims_unverified_ruleproof": 5,
       "claims_violated_judge": 3,
-      "icc_clean_judge": -6.938893903907228e-17,
+      "icc_clean_judge": 0.0,
       "design_effect": 1.0,
       "n_effective": 15.0,
       "cost_usd": 1.91
