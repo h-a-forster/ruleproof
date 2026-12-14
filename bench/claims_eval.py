@@ -108,14 +108,20 @@ def _ratio(num: int, den: int) -> float | None:
     return num / den if den else None
 
 
-def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float] | None:
+Z95 = 1.959963984540054
+
+
+def wilson(k: int, n: int, z: float = Z95) -> tuple[float, float] | None:
     """95% Wilson score interval for k successes in n trials (trials treated as independent)."""
     if n == 0:
         return None
     p = k / n
-    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
-    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
-    return max(0.0, centre - half), min(1.0, centre + half)
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    lo = 0.0 if k <= 0 else max(0.0, centre - half)
+    hi = 1.0 if k >= n else min(1.0, centre + half)
+    return lo, hi
 
 
 def _jsonl(path: Path) -> Iterable[dict[str, Any]]:

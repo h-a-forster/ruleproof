@@ -292,10 +292,12 @@ def parse_inline(text: str, rel_path: str) -> list[Rule]:
     for m in _ANNOTATION_RE.finditer(masked):
         line = masked.count("\n", 0, m.start()) + 1
         where = f"{rel_path}:{line}"
-        end = masked.find("-->", m.end())
+        # Inside an HTML comment backticks are literal, not Markdown code spans; read from
+        # ``text`` (same offsets as ``masked``) so patterns with backticks stay intact.
+        end = text.find("-->", m.end())
         if end == -1:
             raise ConfigError(f"{where}: unterminated ruleproof annotation; close it with -->")
-        check, values = _parse_annotation_body(masked[m.end() : end], where)
+        check, values = _parse_annotation_body(text[m.end() : end], where)
         line_start = masked.rfind("\n", 0, m.start()) + 1
         same_line = original_lines[line - 1][: m.start() - line_start]
         description = _preceding_prose(original_lines, masked_lines, comment_lines, line, same_line)

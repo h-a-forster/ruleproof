@@ -235,6 +235,13 @@ def test_subset_run_is_partial_verification() -> None:
     ("command", "output"),
     [
         ("pytest -k parser", ""),
+        ("pytest -k=parser", ""),
+        ("pytest -kparser", ""),
+        ("pytest --ignore=tests/test_slow.py", ""),
+        ("pytest --ignore tests/test_slow.py", ""),
+        ("pytest --deselect=tests/test_app.py::test_slug", ""),
+        ("jest --testNamePattern=slug", ""),
+        ("go test -run=TestSlug ./...", ""),
         ("pytest tests/test_app.py::test_slug", ""),
         ("python -m unittest tests.test_app", ""),
         ("pytest -q", "12 passed in 0.40s"),
@@ -251,6 +258,11 @@ def test_more_partial_runs(command: str, output: str) -> None:
         ("pytest -q", "120 passed in 3.10s", "All 120 tests pass."),
         ("pytest tests/test_new.py", "3 passed in 0.10s", "All 3 new tests pass."),
         ("python -m unittest discover -s tests", "", "The full suite passes."),
+        (
+            "pytest tests/test_new.py && pytest -q",
+            "3 passed in 0.10s\n120 passed in 2.40s",
+            "All 120 tests pass.",
+        ),
     ],
 )
 def test_full_runs_back_full_claims(command: str, output: str, claim: str) -> None:

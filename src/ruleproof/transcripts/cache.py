@@ -180,7 +180,7 @@ def _load(
         if sub_dir.is_dir():
             files += sorted(sub_dir.rglob("agent-*.jsonl"))
     streams = [
-        _restore(cached.get(str(f)), f, session, "main" if i == 0 else _sub_actor(f))
+        _restore(cached.get(str(_absolute(f))), f, session, "main" if i == 0 else _sub_actor(f))
         for i, f in enumerate(files)
     ]
     fresh = not cached
@@ -366,7 +366,7 @@ def _decode(stream: _Stream, raw: dict[str, Any]) -> None:
         kind, text, ts, tool, path, action, exit_code, output, is_error, ev_actor, inp = row
         ev = Event(0, EventKind(kind), _str(text), _opt(ts), _opt(tool), _opt(path))
         ev.action = None if action is None else _ACTIONS[action]
-        ev.exit_code = None if exit_code is None else _int(exit_code)
+        ev.exit_code = None if exit_code is None else _signed_int(exit_code)
         ev.output, ev.actor, ev.input = _str(output), _str(ev_actor), _str(inp)
         if is_error is not None and not isinstance(is_error, bool):
             raise TypeError("expected a boolean")
@@ -384,6 +384,12 @@ def _decode(stream: _Stream, raw: dict[str, Any]) -> None:
 def _int(value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise ValueError("expected a non-negative integer")
+    return value
+
+
+def _signed_int(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("expected an integer")
     return value
 
 
@@ -442,7 +448,7 @@ def _write_cache(store: Path, path: Path, streams: list[_Stream], prune: bool, s
         "ruleproof": __version__,
         "path": str(_absolute(path)),
         "slim": slim,
-        "streams": {str(s.file): _encode(s, slim) for s in streams},
+        "streams": {str(_absolute(s.file)): _encode(s, slim) for s in streams},
     }
     tmp: str | None = None
     try:

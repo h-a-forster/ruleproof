@@ -343,3 +343,54 @@ def test_default_cache_dir_is_outside_the_repo(tmp_path: Path) -> None:
     default = cache.default_cache_dir({})
     assert default.parts[-2:] == ("ruleproof", "transcripts")
     assert Path.home() in default.parents
+
+
+def test_negative_exit_code_stays_cached(
+    tmp_path: Path, cache_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Killed processes on POSIX (-9, -15) and Windows NTSTATUS codes are negative integers;
+    # decoding the cache must not reject them and force a full re-read on every hook call.
+    path = tmp_path / "neg.jsonl"
+    recs = records(4)
+    tool_result: dict[str, object] = recs[9]["message"]["content"][0]  # type: ignore[index]
+    tool_result.update(content="Exit code -9\nkilled", is_error=True)
+    path.write_bytes(jsonl(recs))
+    first = assert_same(path, cache_dir)
+    assert any(e.exit_code == -9 for e in first.commands())
+
+    with open(path, "ab") as fh:
+        fh.write(jsonl(records(1, start=10)))
+    fed: list[int] = []
+    real_feed = claude.feed
+
+    def counting_feed(*args: object, **kw: object) -> None:
+        fed.append(1)
+        real_feed(*args, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(claude, "feed", counting_feed)
+    second = cache.load(path, cache_dir)
+    assert len(fed) == 5  # only the appended record group was parsed
+    monkeypatch.undo()
+    assert second == claude.parse(path)
+
+
+def test_relative_and_absolute_paths_share_the_cache(
+    tmp_path: Path, cache_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "s.jsonl"
+    path.write_bytes(jsonl(records(6)))
+    monkeypatch.chdir(tmp_path)
+    cache.load(Path("s.jsonl"), cache_dir)
+
+    fed: list[int] = []
+    real_feed = claude.feed
+
+    def counting_feed(*args: object, **kw: object) -> None:
+        fed.append(1)
+        real_feed(*args, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(claude, "feed", counting_feed)
+    loaded = cache.load(path, cache_dir)
+    assert fed == []  # cache hit despite loading relative first and absolute second
+    monkeypatch.undo()
+    assert loaded == claude.parse(path)

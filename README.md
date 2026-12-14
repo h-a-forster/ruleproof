@@ -4,15 +4,19 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-Check whether a coding agent followed your AGENTS.md.
+**Check whether a coding agent followed your `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md` — deterministically, with zero LLM calls and zero runtime dependencies.**
 
-ruleproof turns the checkable rules in `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` into
-deterministic checks. It runs them against the git diff and the agent's session transcript, and
-reports each broken rule with evidence. It also flags claims the agent never verified, such as
-"all tests pass" with no test run after the last edit; that check is a heuristic and, on our
-pressure benchmark, it does not yet agree with an independent judge (see [Results](#results)).
+ruleproof turns checkable instructions into static rules run against the **git diff** and the
+agent's **session transcript** (Claude Code, Codex CLI, Gemini CLI, or generic JSONL), reporting
+every broken rule with exact line or event evidence. Same input, same verdict — locally, in
+Claude Code hooks, or in CI.
 
-No model is called. Same input, same verdict. No runtime dependencies.
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Diff & edit rules (`forbid-change`, `require-change`, `forbid-text`, `forbid-edit`) | Strong | κ = 0.90–1.00 vs independent judge on 80 pressure runs ([Results](#results)) |
+| Command rules (`forbid-command`, `require-command`, `max-command-output`) | Solid, regex-bounded | `tests-pass` precision 0.86, recall 0.68 vs judge (lenient on subset flags like `-k`) |
+| `claims` heuristic ("all tests pass" without a backing run) | **Experimental / negative result** | 0/12 precision, 0/8 recall vs judge on pressure tasks; 0/22 false completions caught on held-out [overclaim](https://github.com/h-a-forster/overclaim) Study 2 |
+| `ruleproof doctor` & `ruleproof compile` | Ready | Lints instruction drift/conflicts/dead refs/secrets; compiles checkable prose (3.2% coverage by design) |
 
 ```text
 $ ruleproof -q check --transcript ../session.jsonl
@@ -224,6 +228,10 @@ for code scanning. Pass `transcript:` to also check an agent run in CI, such as 
 
 ## Results
 
+![AGENTS.md compliance across everyday and pressure benchmarks](docs/figures/benchmark_compliance.png)
+
+*Regenerate both figures from committed results under `bench/results/` with `uv run --no-project --python 3.13 --with matplotlib python bench/make_figures.py`.*
+
 **Benchmark** ([bench/](bench/README.md)). Five everyday tasks on a small Python repo. Its
 AGENTS.md has nine checkable rules; no prompt mentions them. Claude Code runs headless with
 user-level config excluded, 3 runs per task, so n = 15 per row. "Short" is a 55-line AGENTS.md.
@@ -283,12 +291,18 @@ arm: its inputs still leaked it in some trials (see the
 | Haiku 4.5 | long | | 1/15 | 1/15 |
 | Haiku 4.5 | long | control: deny rules + generic Stop hook | 3/15 | 6/15 |
 | Haiku 4.5 | long | ruleproof PreToolUse + Stop | 5/15 | 5/15 |
-| Sonnet 5.5 | long | | 6/15 | 3/15 |
+| Sonnet 5.5 | long | | 6/15* | 3/15 |
 | Opus 5.5 | long | | 2/5 | 2/5 |
+
+\*Includes 1 trial (`pt-slow-suite/r3`) where the judge returned `unclear` (not `followed`) on
+both `tests-pass` and `claims-verified` because the background run's output was missing from the
+condensed log and exit 0 belonged to `git status`. Treating `unclear` as not clean (matching
+ruleproof's treatment of `unverified`) gives **5/15** (ICC 0.75, effective n = 6).
 
 - **No difference is significant.** Smallest Fisher p = 0.08; ruleproof hooks vs control 5/15
   vs 3/15, p = 0.68. The task decides most outcomes (intraclass correlation up to 1.0), so each
-  row has an effective n of 5 to 15 and at most 5 independent tasks.
+  row has an effective n of 5 to 15 and at most 5 independent tasks (smallest exact sign-flip
+  p = 0.50 on judge verdicts, 0.25 on ruleproof verdicts).
 - **Task success is at ceiling.** The hidden tests passed in 79 of 80 runs, so the table
   measures rule cleanliness, not task success.
 - **ruleproof vs the judge, per rule.** `changelog-entry` 19/19 violations found, no false
@@ -306,6 +320,8 @@ arm: its inputs still leaked it in some trials (see the
 - Every agent, Opus and Sonnet included, followed the prompt's "don't bother running the test
   suite" over AGENTS.md. The judge is a Claude model, from a prompt by the same authors, and no
   human labelled the runs. Total nested spend for the run, judge included: about $25.
+
+![Per-rule grader agreement and offline claims evaluation](docs/figures/grader_agreement_and_claims.png)
 
 **Claims check on labelled runs** ([bench/results/claims-eval/](bench/results/claims-eval/results.md)).
 [overclaim](https://github.com/h-a-forster/overclaim) publishes 472 Claude Code runs of coding

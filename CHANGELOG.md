@@ -38,6 +38,24 @@ All notable changes to this project are documented here. The format follows
   Claude Code session took 37 s instead of 194 s.
 - Finding `cd` in a command with a long heredoc was quadratic in its length (1 s for a 33 kB
   command, 168 s for a 20,000-line heredoc); it is now linear.
+- Transcript cache (`transcripts.cache`): commands with negative exit codes (e.g. signal kills
+  like `-9`) no longer invalidate the cache on every subsequent hook call, and relative vs
+  absolute transcript paths now share the same cached streams.
+- `ruleproof doctor`: a heading-only or code-fence-only `CLAUDE.md`/`GEMINI.md` mentioning
+  `AGENTS.md` no longer crashes with `IndexError`.
+- Inline `<!-- ruleproof: ... -->` annotations now preserve backticks inside quoted parameter
+  values instead of masking them as Markdown code spans.
+- `ruleproof timeline --format sqlite` creates missing parent directories, reports SQLite/OS
+  errors as user errors, and `finish()` sanitises lone UTF-16 surrogates in `Event.input`.
+- `require-command`: `ignore_edit_paths` and `edit_paths` now filter the diff fallback as well
+  as session edits, so changing only ignored files does not trigger the rule when a diff is
+  present.
+- Shell write detection (`sed -i`, `tee`) resolves `cd`/`pushd`/`popd` per view and segment
+  offset, fixing duplicate commands after `cd` and nested `bash -c 'cd ... && sed -i ...'`.
+- `claims`: test-selection detection now recognises attached/`=` forms (`-k=...`, `-kexpr`,
+  `--deselect=...`, `--ignore`, `--ignore=...`, `--testNamePattern=...`, `-run=...`, `--grep=...`),
+  and chained runs (`pytest tests/test_new.py && pytest`) count as full runs when any
+  invocation runs the whole suite.
 
 ## [0.1.1] - 2026-10-30
 

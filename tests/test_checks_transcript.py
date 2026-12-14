@@ -380,6 +380,19 @@ def test_require_command_edit_filters(params: dict[str, Any], status: str) -> No
     assert run(make_rule("require-command", command="pytest", **params), s).status == status
 
 
+def test_require_command_ignored_diff_files_do_not_trigger() -> None:
+    docs_only = Diff("HEAD", [FileChange("README.md", "modified")])
+    rule = make_rule("require-command", command="pytest", ignore_edit_paths=["*.md"])
+    assert run(rule, session(edit("C:/work/repo/README.md")), docs_only).status == "pass"
+    # A non-ignored diff file still triggers even when only an ignored file was edited here.
+    mixed = Diff("HEAD", [FileChange("README.md", "modified"), FileChange("src/a.py", "modified")])
+    assert run(rule, session(edit("C:/work/repo/README.md")), mixed).status == "fail"
+    # edit_paths narrows which diff files trigger too.
+    src_only = make_rule("require-command", command="pytest", edit_paths=["src/**"])
+    assert run(src_only, session(edit("C:/work/repo/README.md")), docs_only).status == "pass"
+    assert run(src_only, session(cmd("ls")), mixed).status == "fail"
+
+
 def test_require_command_must_succeed_false() -> None:
     s = session(edit(E), cmd("pytest", 1))
     r = run(make_rule("require-command", command="pytest", must_succeed=False), s)
@@ -698,6 +711,8 @@ def test_invokes_requires_command_position(command: str, expected: bool) -> None
         ("cd logs && make | tee build.txt", ["logs/build.txt"]),
         ("sed -i 's/a b/c/' src/a.py", ["src/a.py"]),
         ("sed -i.bak -e s/a/b/ x.py y.py", ["x.py", "y.py"]),
+        ("sed 's/a/b/' x.py && cd /tmp && sed -i 's/a/b/' x.py", ["/tmp/x.py"]),
+        ("bash -c 'cd /tmp && sed -i s/a/b/ f.py'", ["/tmp/f.py"]),
         ("git apply fix.patch", [None]),
         ("ruff check --fix .", [None]),
         ("npx prettier --write src", [None]),

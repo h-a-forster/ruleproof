@@ -270,6 +270,7 @@ def finish(session: Session) -> Session:
     for i, ev in enumerate(session.events):
         ev.index = i
         ev.text, ev.output, ev.actor = clean(ev.text), clean(ev.output), clean(ev.actor)
+        ev.input = clean(ev.input)
         ev.path, ev.tool = _clean_opt(ev.path), _clean_opt(ev.tool)
         ev.timestamp = _clean_opt(ev.timestamp)
     return session

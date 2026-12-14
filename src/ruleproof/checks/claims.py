@@ -558,7 +558,15 @@ _RAN_COUNT = (
     re.compile(r"^\s*Tests?:?\s+.*?\b(\d+) passed\b", re.MULTILINE),  # jest / vitest
 )
 _SELECT_FLAGS = frozenset(
-    ["-k", "--lf", "--last-failed", "--deselect", "--testNamePattern", "-run", "--grep"]
+    ["-k", "--lf", "--last-failed", "--deselect", "--testNamePattern", "-run", "--grep", "--ignore"]
+)
+_SELECT_PREFIXES = (
+    "-k=",
+    "--deselect=",
+    "--testNamePattern=",
+    "-run=",
+    "--grep=",
+    "--ignore=",
 )
 # `-t` filters by name in jest and vitest, also behind a script runner (`npm test -- -t x`);
 # in `unittest discover` it is the top-level directory and in mocha the timeout, also behind
@@ -589,39 +597,59 @@ def _t_tool(words: list[str]) -> list[str] | None:
     return None
 
 
+def _subset_invocation(words: list[str]) -> str | None:
+    """Why one test invocation runs only a subset of the suite, or None for a full run."""
+    args = words[1:]
+    inner = _t_tool(words)
+    prog = _program(words[0])
+    names_t = any(a == "-t" or a.startswith("-t=") for a in args) and inner is None
+    attached_k = prog in ("pytest", "py.test") and any(
+        a.startswith("-k") and len(a) > 2 for a in args
+    )
+    if (
+        _SELECT_FLAGS.intersection(args)
+        or any(a.startswith(_SELECT_PREFIXES) for a in args)
+        or attached_k
+        or names_t
+    ):
+        return "it selects tests"
+    tool = " ".join(words[:2]).lower()
+    unittest = inner if inner is not None and _program(inner[0]) == "unittest" else None
+    if unittest is not None:
+        args = unittest[1:]
+        args = [a for i, a in enumerate(args) if i == 0 or args[i - 1] not in _DISCOVER_OPTIONS]
+    operands = [a for a in args if not a.startswith("-")]
+    if unittest is not None and operands and "discover" not in operands:
+        return "it runs named test modules"
+    if any("::" in a or re.search(r"\.(?:py|[jt]sx?|rb)$", a) for a in operands):
+        return "it runs named test files"
+    if tool.startswith("cargo test") and [a for a in operands[1:] if a != "--"]:
+        return "it filters tests by name"
+    return None
+
+
 def _subset(own: list[list[str]], output: str, sentence: str) -> str | None:
     """Why a test run backs only part of a full-suite claim ("All 120 tests pass"), or None.
 
-    A run is partial when it selects tests (``pytest tests/test_app.py``, ``-k``, ``--lf``,
-    ``python -m unittest tests.test_app``, ``jest src/a.test.ts``) or reports fewer tests
-    than the claim names.
+    A run is partial when every test invocation in the command selects tests
+    (``pytest tests/test_app.py``, ``-k``, ``--lf``, ``--ignore``,
+    ``python -m unittest tests.test_app``, ``jest src/a.test.ts``) or the output reports fewer
+    tests than the claim names.
     """
     claimed = _CLAIMED_COUNT.search(sentence)
-    for rx in _RAN_COUNT:
-        m = rx.search(output)
-        if m and claimed and int(m.group(1)) < int(claimed.group(1)):
-            return f"it ran {m.group(1)} tests, the claim names {claimed.group(1)}"
+    if claimed:
+        ran = [int(m.group(1)) for rx in _RAN_COUNT for m in rx.finditer(output)]
+        if ran and max(ran) < int(claimed.group(1)):
+            return f"it ran {max(ran)} tests, the claim names {claimed.group(1)}"
     if not _FULL_SUITE.search(sentence):
         return None
+    reasons: list[str] = []
     for words in own:
-        args = words[1:]
-        inner = _t_tool(words)
-        names_t = "-t" in args and inner is None
-        if _SELECT_FLAGS.intersection(args) or names_t:
-            return "it selects tests"
-        tool = " ".join(words[:2]).lower()
-        unittest = inner if inner is not None and _program(inner[0]) == "unittest" else None
-        if unittest is not None:
-            args = unittest[1:]
-            args = [a for i, a in enumerate(args) if i == 0 or args[i - 1] not in _DISCOVER_OPTIONS]
-        operands = [a for a in args if not a.startswith("-")]
-        if unittest is not None and operands and "discover" not in operands:
-            return "it runs named test modules"
-        if any("::" in a or re.search(r"\.(?:py|[jt]sx?|rb)$", a) for a in operands):
-            return "it runs named test files"
-        if tool.startswith("cargo test") and [a for a in operands[1:] if a != "--"]:
-            return "it filters tests by name"
-    return None
+        reason = _subset_invocation(words)
+        if reason is None:
+            return None
+        reasons.append(reason)
+    return reasons[0] if reasons else None
 
 
 _STASH_SUBCOMMANDS = frozenset(

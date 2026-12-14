@@ -72,7 +72,12 @@ def _pointer_without_import(info: RepoInfo, path: Path, agents: Path) -> Finding
     ]
     if len(content) > 3 or any(_same(imp.target, agents) for imp in find_imports(doc)):
         return None
-    i, line = next(((i, ln) for i, ln in content if "AGENTS.md" in ln), content[0])
+    hit = next(((i, ln) for i, ln in content if "AGENTS.md" in ln), None)
+    if hit is None:
+        hit = next(((i, ln) for i, ln in enumerate(doc.prose) if "AGENTS.md" in ln), None)
+    if hit is None:
+        return None
+    i, line = hit
     agent = "Claude Code" if path.name == "CLAUDE.md" else "Gemini CLI"
     return Finding(
         "drift",
