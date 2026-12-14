@@ -153,6 +153,135 @@ def build_parser() -> argparse.ArgumentParser:
 
     command("checks", "list available checks and their parameters", cmd_checks)
 
+    p = command(
+        "testbite",
+        "check whether fix-commit regression tests fail when the fix is reverted",
+        cmd_testbite,
+    )
+    p.add_argument(
+        "repos",
+        nargs="*",
+        metavar="REPO",
+        help="repositories to evaluate (default: current directory)",
+    )
+    p.add_argument(
+        "--repo",
+        action="append",
+        dest="repo_flags",
+        metavar="DIR",
+        help="repository to evaluate (repeatable)",
+    )
+    p.add_argument("--range", dest="rev_range", metavar="REF..REF", help="git revision range")
+    p.add_argument("--since", metavar="DATE", help="only scan commits more recent than DATE")
+    p.add_argument("--until", metavar="DATE", help="only scan commits older than DATE")
+    p.add_argument(
+        "--max-commits",
+        type=int,
+        metavar="N",
+        help="maximum commits to scan per repository",
+    )
+    p.add_argument(
+        "--max-candidates",
+        type=int,
+        metavar="N",
+        help="maximum candidate fix commits to evaluate per repository",
+    )
+    p.add_argument(
+        "--fix-pattern",
+        metavar="REGEX",
+        help="regex matching fix commit messages (default: fix/bug/hotfix/regress/patch/...)",
+    )
+    p.add_argument(
+        "--all-commits",
+        action="store_true",
+        help="evaluate every commit touching source and tests regardless of commit message",
+    )
+    p.add_argument(
+        "--test-pattern",
+        action="append",
+        dest="test_patterns",
+        metavar="GLOB",
+        help="glob matching test files (repeatable; overrides defaults)",
+    )
+    p.add_argument(
+        "--ignore-pattern",
+        action="append",
+        dest="ignore_patterns",
+        metavar="GLOB",
+        help="glob matching non-code files to ignore as source changes (repeatable)",
+    )
+    p.add_argument(
+        "--scope",
+        choices=("touched-tests", "touched-files"),
+        default="touched-tests",
+        help="score diff-touched test functions or all tests in touched files "
+        "(default: touched-tests)",
+    )
+    p.add_argument(
+        "--runner",
+        choices=("auto", "uv", "pytest", "python"),
+        default="auto",
+        help="test runner strategy inside the throwaway worktree (default: auto)",
+    )
+    p.add_argument(
+        "--test-cmd",
+        metavar="CMD",
+        help="custom test command template (optional {files} and {junitxml} placeholders)",
+    )
+    p.add_argument(
+        "--flaky-runs",
+        type=int,
+        default=1,
+        metavar="N",
+        help="baseline runs on each fixed commit to exclude flaky tests (default: 1)",
+    )
+    p.add_argument(
+        "--timeout",
+        type=_positive_seconds,
+        default=120.0,
+        metavar="SECONDS",
+        help="per-run timeout in seconds (default: 120)",
+    )
+    p.add_argument(
+        "--results",
+        metavar="FILE",
+        help="JSONL file for incremental append and resume (skips completed commits)",
+    )
+    p.add_argument(
+        "--bootstrap-resamples",
+        type=int,
+        default=2000,
+        metavar="N",
+        help="repo-level cluster bootstrap resamples (default: 2000)",
+    )
+    p.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        metavar="N",
+        help="random seed for cluster bootstrap (default: 0)",
+    )
+    p.add_argument(
+        "--format",
+        choices=("text", "markdown", "json"),
+        default="text",
+        help="report format (default: text)",
+    )
+    p.add_argument("--output", metavar="FILE", help="write the report to FILE ('-' = stdout)")
+    p.add_argument(
+        "--max-gallery",
+        type=int,
+        default=20,
+        metavar="N",
+        help="maximum dead-test gallery entries in text/markdown output (default: 20)",
+    )
+    p.add_argument(
+        "--fail-under",
+        type=_unit_rate,
+        metavar="RATE",
+        help="exit 1 if the overall commit bite rate is below RATE (0.0 to 1.0)",
+    )
+
     p_hook = sub.add_parser("hook", help="agent hook adapters", description="Agent hook adapters.")
     p_hook.set_defaults(handler=lambda _args: _print_help(p_hook))
     hook_sub = p_hook.add_subparsers(title="hooks", metavar="HOOK")
@@ -205,6 +334,26 @@ def _seconds(text: str) -> float:
         value = -1.0
     if not 0 <= value < float("inf"):
         raise argparse.ArgumentTypeError(f"expected a number of seconds, 0 or more: {text!r}")
+    return value
+
+
+def _positive_seconds(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = -1.0
+    if not 0 < value < float("inf"):
+        raise argparse.ArgumentTypeError(f"expected a positive number of seconds: {text!r}")
+    return value
+
+
+def _unit_rate(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = -1.0
+    if not 0.0 <= value <= 1.0:
+        raise argparse.ArgumentTypeError(f"expected a rate between 0.0 and 1.0: {text!r}")
     return value
 
 
@@ -440,6 +589,73 @@ def cmd_hook_claude_pretool(args: argparse.Namespace) -> int:
         base=args.base,
         budget=args.transcript_budget,
     )
+
+
+def cmd_testbite(args: argparse.Namespace) -> int:
+    from ruleproof.testbite import (
+        DEFAULT_FIX_PATTERN,
+        DEFAULT_IGNORE_PATTERNS,
+        DEFAULT_TEST_PATTERNS,
+        render_report,
+        run_testbite,
+    )
+
+    raw_repos = [*(args.repo_flags or []), *(args.repos or [])]
+    if not raw_repos:
+        raw_repos = ["."]
+    repo_paths: list[Path] = []
+    for raw in raw_repos:
+        p = Path(raw)
+        if not p.is_dir():
+            raise ConfigError(f"not a directory: {p}")
+        repo_paths.append(p)
+
+    fix_pattern: str | None
+    if args.all_commits:
+        fix_pattern = None
+    elif args.fix_pattern is not None:
+        fix_pattern = args.fix_pattern or None
+    else:
+        fix_pattern = DEFAULT_FIX_PATTERN
+
+    test_patterns = tuple(args.test_patterns) if args.test_patterns else DEFAULT_TEST_PATTERNS
+    ignore_patterns = (
+        tuple(args.ignore_patterns) if args.ignore_patterns else DEFAULT_IGNORE_PATTERNS
+    )
+    results_file = Path(args.results) if args.results else None
+
+    def progress(msg: str) -> None:
+        if not args.quiet:
+            print(msg, file=sys.stderr)
+
+    report = run_testbite(
+        repo_paths,
+        rev_range=args.rev_range,
+        since=args.since,
+        until=args.until,
+        max_commits=args.max_commits,
+        max_candidates=args.max_candidates,
+        test_patterns=test_patterns,
+        ignore_patterns=ignore_patterns,
+        fix_pattern=fix_pattern,
+        runner=args.runner,
+        test_cmd=args.test_cmd,
+        flaky_runs=args.flaky_runs,
+        timeout=args.timeout,
+        scope=args.scope,
+        results_file=results_file,
+        bootstrap_resamples=args.bootstrap_resamples,
+        seed=args.seed,
+        progress=progress,
+    )
+    rendered = render_report(report, args.format, max_gallery=args.max_gallery)
+    _emit(rendered, args.output)
+
+    if args.fail_under is not None:
+        rate = report.overall_commits.rate
+        if rate is not None and rate < args.fail_under:
+            return EXIT_FAILED
+    return EXIT_OK
 
 
 # --------------------------------------------------------------------------- inputs

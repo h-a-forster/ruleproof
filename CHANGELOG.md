@@ -17,6 +17,10 @@ All notable changes to this project are documented here. The format follows
   matching tool (a notification after a `Workflow`), instead of after the last edit.
 - New check `max-command-output`: a shell command printed more than `max_chars` characters.
 - Tool events keep the call's full input (`input` in JSON, SQLite and generic JSONL).
+- `ruleproof testbite`: commit-based regression-test bite-rate evaluator that replays fix commits
+  in throwaway git worktrees, reverts only non-test changes, separates import/syntax/collection
+  errors from genuine bites, supports resumable JSONL output (`--results`), and reports Wilson
+  95% CIs, repo-level cluster bootstrap CIs, exclusion accounting, and a dead-test gallery.
 
 ### Fixed
 
