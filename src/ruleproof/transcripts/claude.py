@@ -290,6 +290,10 @@ def _apply_result(pending: _Pending, block: dict[str, Any], extra: object) -> No
     ev.output = truncate(output)
     if ev.kind is not EventKind.COMMAND:
         return
+    if isinstance(extra, dict):
+        diff = extra.get("bashEditDiff", extra.get("bash_edit_diff"))
+        if diff is not None:
+            ev.edited_paths = _bash_edit_diff_paths(diff)
     m = _EXIT_RE.match(output.lstrip()) or (
         _EXIT_RE.match(extra.lstrip()) if isinstance(extra, str) else None
     )
@@ -301,6 +305,60 @@ def _apply_result(pending: _Pending, block: dict[str, Any], extra: object) -> No
         ev.exit_code = int(m.group(1))
     elif not is_error and not background and not interrupted:
         ev.exit_code = 0
+
+
+_DIFF_GIT_RE = re.compile(r"^diff --git a/(.+?) b/(.+)$")
+_DIFF_FILE_RE = re.compile(r"^(?:\+\+\+|---) (?:[ab]/)?(.+)$")
+_DIFF_PATH_KEYS = ("filePath", "file_path", "path", "newPath", "new_path", "oldPath", "old_path")
+
+
+def _bash_edit_diff_paths(diff: object) -> list[str]:
+    """File paths recorded in ``toolUseResult.bashEditDiff`` (structured list/dict or diff text)."""
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def add(path: object) -> None:
+        if not isinstance(path, str):
+            return
+        cleaned = path.strip()
+        if not cleaned or cleaned == "/dev/null" or cleaned in seen:
+            return
+        seen.add(cleaned)
+        found.append(cleaned)
+
+    def from_diff_text(text: str) -> None:
+        for line in text.splitlines():
+            m = _DIFF_GIT_RE.match(line)
+            if m:
+                add(m.group(2))
+                continue
+            m = _DIFF_FILE_RE.match(line)
+            if m:
+                add(m.group(1).split("\t", 1)[0])
+
+    def walk(obj: object) -> None:
+        if isinstance(obj, str):
+            if "\n" in obj or obj.startswith(("diff --git ", "--- ", "+++ ")):
+                from_diff_text(obj)
+            else:
+                add(obj)
+        elif isinstance(obj, list):
+            for item in obj:
+                walk(item)
+        elif isinstance(obj, dict):
+            for key in _DIFF_PATH_KEYS:
+                add(obj.get(key))
+            files = obj.get("files")
+            if isinstance(files, list):
+                for item in files:
+                    walk(item)
+            for text_key in ("diff", "patch"):
+                val = obj.get(text_key)
+                if isinstance(val, str):
+                    from_diff_text(val)
+
+    walk(diff)
+    return found
 
 
 def _write_action(extra: object, output: str) -> EditAction:

@@ -66,10 +66,12 @@ def find_instruction_files(
     ``exclude`` holds globs (see ``ruleproof.paths``) for files or directories to skip, such as
     example projects and test fixtures that carry their own instruction files.
     """
+    if exclude and match_any("", exclude):
+        return []
     fixed = set(ROOT_INSTRUCTION_PATHS)
     rels = _git_candidates(repo)
     if rels is None:
-        rels = _walk_candidates(repo, max_depth)
+        rels = _walk_candidates(repo, max_depth, exclude)
 
     def wanted(rel: str) -> bool:
         if rel in fixed or any(fnmatch.fnmatchcase(rel, g) for g in GLOB_INSTRUCTION_PATHS):
@@ -108,7 +110,7 @@ def _git_candidates(repo: Path) -> list[str] | None:
     return sorted({p for p in out.split("\0") if p})
 
 
-def _walk_candidates(repo: Path, max_depth: int) -> list[str]:
+def _walk_candidates(repo: Path, max_depth: int, exclude: Sequence[str] = ()) -> list[str]:
     rels: list[str] = []
     for rel in ROOT_INSTRUCTION_PATHS:
         if (repo / rel).is_file():
@@ -118,11 +120,18 @@ def _walk_candidates(repo: Path, max_depth: int) -> list[str]:
     root_depth = len(repo.parts)
     for dirpath, dirnames, filenames in os.walk(repo):
         here = Path(dirpath)
-        if len(here.parts) - root_depth >= max_depth:
-            dirnames[:] = []
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
         rel_dir = here.relative_to(repo).as_posix()
         prefix = "" if rel_dir == "." else rel_dir + "/"
+        if len(here.parts) - root_depth >= max_depth:
+            dirnames[:] = []
+        else:
+            dirnames[:] = [
+                d
+                for d in dirnames
+                if d not in SKIP_DIRS
+                and not d.startswith(".")
+                and not (exclude and match_any(prefix + d + "/", exclude))
+            ]
         rels.extend(prefix + name for name in filenames if name in INSTRUCTION_NAMES)
     return rels
 
@@ -130,7 +139,7 @@ def _walk_candidates(repo: Path, max_depth: int) -> list[str]:
 def git_ignored(repo: Path, rel_paths: Iterable[str]) -> set[str]:
     """The subset of ``rel_paths`` that git ignores; empty when git or the repo is unavailable."""
     paths = list(rel_paths)
-    if not paths:
+    if not paths or not repo.is_dir():
         return set()
     try:
         proc = subprocess.run(

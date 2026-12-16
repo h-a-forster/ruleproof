@@ -21,6 +21,10 @@ All notable changes to this project are documented here. The format follows
   in throwaway git worktrees, reverts only non-test changes, separates import/syntax/collection
   errors from genuine bites, supports resumable JSONL output (`--results`), and reports Wilson
   95% CIs, repo-level cluster bootstrap CIs, exclusion accounting, and a dead-test gallery.
+- `ruleproof check --no-inline`: skip scanning instruction files for inline annotations
+  (avoiding slow directory walks on non-git roots such as `~`), and expand `~` in `--repo`.
+- Claude Code: parse `toolUseResult.bashEditDiff` into `Event.edited_paths` so shell commands
+  that modify files outside obvious redirects count as edits in `claims` and `require-command`.
 
 ### Fixed
 
@@ -56,6 +60,11 @@ All notable changes to this project are documented here. The format follows
   present.
 - Shell write detection (`sed -i`, `tee`) resolves `cd`/`pushd`/`popd` per view and segment
   offset, fixing duplicate commands after `cd` and nested `bash -c 'cd ... && sed -i ...'`.
+- `claims`: exclude manual verification instructions, descriptive statements about what
+  tests/rules/docs do, and in-flight progress lines from being read as completion claims;
+  ignore git-ignored scratch edits when resetting claim evidence.
+- `find_instruction_files`: prune `exclude`d directories during `os.walk` and short-circuit
+  catch-all patterns (`**`, `*`) instead of walking the full tree first.
 - `claims`: test-selection detection now recognises attached/`=` forms (`-k=...`, `-kexpr`,
   `--deselect=...`, `--ignore`, `--ignore=...`, `--testNamePattern=...`, `-run=...`, `--grep=...`),
   and chained runs (`pytest tests/test_new.py && pytest`) count as full runs when any

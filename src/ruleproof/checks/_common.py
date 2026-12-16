@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Literal
 
 from ruleproof import paths
+from ruleproof.instructions import git_ignored
 from ruleproof.models import Context, Event, EventKind, Evidence
 
 MAX_EVIDENCE = 50
@@ -173,13 +174,18 @@ def counted_edits(
     scope: str | None,
     edit_paths: Sequence[str] | None,
     ignore_edit_paths: Sequence[str] | None,
+    *,
+    ignore_git_ignored: bool = False,
 ) -> list[tuple[Event, str | None]]:
     """Edits that reset an "after the last edit" window, in order.
 
     File-tool edits that took effect inside the repo and the scope, filtered by
     ``edit_paths`` / ``ignore_edit_paths``, plus shell commands that obviously write files
-    (see ``shell_writes``). A shell write whose target is unknown (``sed -i``, ``git apply``,
-    ``--fix``) has path None and counts only for unscoped rules without ``edit_paths``.
+    (see ``shell_writes``) or carry ``edited_paths`` from a runtime diff (such as Claude
+    Code's ``toolUseResult.bashEditDiff``). A shell write whose target is unknown
+    (``sed -i``, ``git apply``, ``--fix``) has path None and counts only for unscoped rules
+    without ``edit_paths`` (and only when ``edited_paths`` did not already name concrete
+    files). With ``ignore_git_ignored``, paths ignored by git (scratch files) do not count.
     """
     if ctx.session is None:
         return []
@@ -191,25 +197,42 @@ def counted_edits(
             return False
         return not globs_match(rel, ignore_edit_paths, scope)
 
-    out: list[tuple[Event, str | None]] = []
+    per_event: list[tuple[Event, list[str | None]]] = []
+    candidate_rels: set[str] = set()
     for ev in ctx.session.events:
         if did_not_run(ev):
             continue
         if ev.kind is EventKind.EDIT:
             rel = edit_relpath(ev, ctx)
             if rel is not None and keep(rel):
-                out.append((ev, rel))
+                per_event.append((ev, [rel]))
+                candidate_rels.add(rel)
         elif ev.kind is EventKind.COMMAND:
-            for target in shell_writes(ev.text, is_powershell(ev, ctx)):
+            targets: list[str | None] = []
+            raw_targets: list[str | None] = list(ev.edited_paths)
+            raw_targets.extend(shell_writes(ev.text, is_powershell(ev, ctx)))
+            for target in raw_targets:
                 if target is None:
-                    if not scope and not edit_paths:
-                        out.append((ev, None))
-                        break
+                    if not ev.edited_paths and not scope and not edit_paths:
+                        targets.append(None)
                     continue
                 rel = relpath(target, ctx)
                 if rel is not None and keep(rel):
-                    out.append((ev, rel))
-                    break
+                    targets.append(rel)
+                    candidate_rels.add(rel)
+            if targets:
+                per_event.append((ev, targets))
+
+    ignored: set[str] = set()
+    if ignore_git_ignored and candidate_rels and ctx.repo is not None:
+        ignored = git_ignored(ctx.repo, sorted(candidate_rels))
+
+    out: list[tuple[Event, str | None]] = []
+    for ev, targets in per_event:
+        for target in targets:
+            if target is None or target not in ignored:
+                out.append((ev, target))
+                break
     return out
 
 

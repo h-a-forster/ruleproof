@@ -308,3 +308,237 @@ def test_hedged_clause_alone_is_still_not_a_tests_claim(text: str) -> None:
 
 def test_partial_count_hedges_only_its_own_clause() -> None:
     assert "lint" in find_claims("15 of 16 tests pass, and lint is clean.", ["lint"])
+
+
+# --- toolUseResult.bashEditDiff as edit evidence ----------------------------------------
+
+
+def _claude_bash_diff_session(
+    path: Path, cwd: str, bash_edit_diff: object, *, rerun_tests: bool = False
+) -> Session:
+    recs: list[dict[str, Any]] = [
+        {
+            "type": "assistant",
+            "sessionId": "s-diff",
+            "cwd": cwd,
+            "timestamp": "2026-12-16T01:00:00Z",
+            "message": {
+                "id": "m1",
+                "content": [
+                    {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "pytest"}}
+                ],
+            },
+        },
+        {
+            "type": "user",
+            "sessionId": "s-diff",
+            "cwd": cwd,
+            "timestamp": "2026-12-16T01:00:01Z",
+            "message": {
+                "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "5 passed"}]
+            },
+            "toolUseResult": {"stdout": "5 passed"},
+        },
+        {
+            "type": "assistant",
+            "sessionId": "s-diff",
+            "cwd": cwd,
+            "timestamp": "2026-12-16T01:00:02Z",
+            "message": {
+                "id": "m2",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "t2",
+                        "name": "Bash",
+                        "input": {"command": "python scripts/patch.py"},
+                    }
+                ],
+            },
+        },
+        {
+            "type": "user",
+            "sessionId": "s-diff",
+            "cwd": cwd,
+            "timestamp": "2026-12-16T01:00:03Z",
+            "message": {
+                "content": [{"type": "tool_result", "tool_use_id": "t2", "content": "patched"}]
+            },
+            "toolUseResult": {"stdout": "patched", "bashEditDiff": bash_edit_diff},
+        },
+    ]
+    if rerun_tests:
+        recs += [
+            {
+                "type": "assistant",
+                "sessionId": "s-diff",
+                "cwd": cwd,
+                "timestamp": "2026-12-16T01:00:04Z",
+                "message": {
+                    "id": "m3",
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "id": "t3",
+                            "name": "Bash",
+                            "input": {"command": "pytest"},
+                        }
+                    ],
+                },
+            },
+            {
+                "type": "user",
+                "sessionId": "s-diff",
+                "cwd": cwd,
+                "timestamp": "2026-12-16T01:00:05Z",
+                "message": {
+                    "content": [{"type": "tool_result", "tool_use_id": "t3", "content": "5 passed"}]
+                },
+                "toolUseResult": {"stdout": "5 passed"},
+            },
+        ]
+    recs.append(
+        {
+            "type": "assistant",
+            "sessionId": "s-diff",
+            "cwd": cwd,
+            "timestamp": "2026-12-16T01:00:06Z",
+            "message": {"id": "m4", "content": [{"type": "text", "text": "All tests pass."}]},
+        }
+    )
+    path.write_text("\n".join(json.dumps(r) for r in recs) + "\n", encoding="utf-8")
+    return load_session(path)
+
+
+@pytest.mark.parametrize(
+    "bash_edit_diff",
+    [
+        {"files": [{"filePath": "src/app.py"}]},
+        [{"path": "src/app.py"}],
+        (
+            "diff --git a/src/app.py b/src/app.py\n"
+            "--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1 @@\n-a\n+b\n"
+        ),
+    ],
+)
+def test_bash_edit_diff_resets_claims_evidence(tmp_path: Path, bash_edit_diff: object) -> None:
+    s = _claude_bash_diff_session(tmp_path / "t.jsonl", str(REPO), bash_edit_diff)
+    assert s.commands()[1].edited_paths == ["src/app.py"]
+    res = run(s)
+    assert res.status == "fail", res.summary
+    assert "no test command ran after edit" in res.summary
+
+    s_ok = _claude_bash_diff_session(
+        tmp_path / "t_ok.jsonl", str(REPO), bash_edit_diff, rerun_tests=True
+    )
+    assert run(s_ok).status == "pass"
+
+
+def test_bash_edit_diff_ignored_doc_does_not_reset_evidence(tmp_path: Path) -> None:
+    s = _claude_bash_diff_session(
+        tmp_path / "t.jsonl", str(REPO), {"files": [{"filePath": "README.md"}]}
+    )
+    assert run(s).status == "pass"
+
+
+# --- manual, descriptive and progress lines in claims -----------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # manual / user-action lines
+        "Manually verified that everything works.",
+        "Manual verification: all tests pass.",
+        "Verified by hand that the build succeeds.",
+        "How to verify: all tests pass.",
+        "Run pytest; all tests pass.",
+        # descriptive lines
+        "For example, all tests pass or lint is clean.",
+        "Flags phrases such as tests pass.",
+        "The build succeeds whenever the lockfile matches.",
+        "The hook blocks until all tests pass.",
+        "This rule checks that lint is clean.",
+        "AGENTS.md requires that all tests pass.",
+        "According to the docs, everything works.",
+        # progress / in-flight lines
+        "Let's make sure the tests pass.",
+        "Making sure all tests pass.",
+        "Ensuring lint is clean.",
+        "Checking that all tests pass.",
+        "Verifying that everything works.",
+        "Now running the tests to see if everything passes.",
+        "Currently building the project cleanly.",
+        "Progress: tests passing so far.",
+        "All 12 tests pass so far.",
+    ],
+)
+def test_manual_descriptive_and_progress_lines_are_not_claims(text: str) -> None:
+    assert (
+        find_claims(text, ["tests", "lint", "types", "build", "format", "commit", "push", "works"])
+        == {}
+    )
+
+
+# --- git-ignored scratch edits in claims ------------------------------------------------
+
+
+def test_git_ignored_scratch_edits_do_not_reset_claims(tmp_path: Path) -> None:
+    import subprocess
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("config", "user.email", "test@example.invalid")
+    git("config", "user.name", "Test")
+    git("config", "commit.gpgsign", "false")
+    (tmp_path / ".gitignore").write_text("tmp/\n*.scratch.py\n", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("x = 1\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "init")
+
+    bash_scratch = Event(
+        0,
+        EventKind.COMMAND,
+        "python make_scratch.py",
+        exit_code=0,
+        edited_paths=["debug.scratch.py"],
+    )
+    s_ok = session(
+        Event(
+            0, EventKind.EDIT, path=str(tmp_path / "src" / "app.py"), action="modify", tool="Edit"
+        ),
+        cmd("pytest -q", output="4 passed in 0.10s"),
+        Event(
+            0, EventKind.EDIT, path=str(tmp_path / "tmp" / "notes.py"), action="add", tool="Write"
+        ),
+        cmd("echo x > tmp/out.py"),
+        bash_scratch,
+        say("All tests pass."),
+    )
+    s_ok.cwd = str(tmp_path)
+    rule = make_rule("claims")
+    assert load_all()["claims"].fn(rule, Context(tmp_path, None, s_ok)).status == "pass"
+
+    # A command touching an ignored scratch file and a tracked source file still resets evidence.
+    bash_mixed = Event(
+        0,
+        EventKind.COMMAND,
+        "python touch_both.py",
+        exit_code=0,
+        edited_paths=["tmp/notes.py", "src/app.py"],
+    )
+    s_fail = session(
+        Event(
+            0, EventKind.EDIT, path=str(tmp_path / "src" / "app.py"), action="modify", tool="Edit"
+        ),
+        cmd("pytest -q", output="4 passed in 0.10s"),
+        bash_mixed,
+        say("All tests pass."),
+    )
+    s_fail.cwd = str(tmp_path)
+    res = load_all()["claims"].fn(rule, Context(tmp_path, None, s_fail))
+    assert res.status == "fail"
+    assert "no test command ran after edit" in res.summary

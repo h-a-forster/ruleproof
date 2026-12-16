@@ -705,3 +705,38 @@ def test_compile_honours_exclude(
     )
     assert cli.main(["compile", "--output", "-"]) == 0
     assert seen["paths"] == ["AGENTS.md"]
+
+
+def test_check_no_inline_flag_skips_instruction_scan(
+    fk: Fakes, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake_load_rules(
+        repo: Path, rules_file: Path | None = None, inline: bool = True
+    ) -> list[Rule]:
+        seen["repo"] = repo
+        seen["inline"] = inline
+        return fk.rules
+
+    _patch(monkeypatch, "ruleproof.rules", load_rules=fake_load_rules)
+    assert cli.main(["check", "--no-diff", "--no-inline", "--repo", str(tmp_path)]) == 0
+    assert seen["inline"] is False
+
+
+def test_check_repo_expands_tilde(
+    fk: Fakes, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    seen: dict[str, Any] = {}
+
+    def fake_load_rules(
+        repo: Path, rules_file: Path | None = None, inline: bool = True
+    ) -> list[Rule]:
+        seen["repo"] = repo
+        return fk.rules
+
+    _patch(monkeypatch, "ruleproof.rules", load_rules=fake_load_rules)
+    assert cli.main(["check", "--no-diff", "--no-inline", "--repo", "~"]) == 0
+    assert seen["repo"] == tmp_path.resolve()
