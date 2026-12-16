@@ -49,7 +49,7 @@ from ruleproof.transcripts._util import (
     parse_line,
 )
 
-FORMAT = 2
+FORMAT = 3
 """Bump when the cached state or the parser's reading of a record changes."""
 
 CACHE_DIR_ENV = "RULEPROOF_CACHE_DIR"
@@ -363,11 +363,27 @@ def _decode(stream: _Stream, raw: dict[str, Any]) -> None:
     st.recognised, st.got_id = _int(raw["recognised"]), raw["got_id"] is True
     st.seen_text = {_str(k) for k in raw["seen"]}
     for row in raw["events"]:
-        kind, text, ts, tool, path, action, exit_code, output, is_error, ev_actor, inp = row
+        (
+            kind,
+            text,
+            ts,
+            tool,
+            path,
+            action,
+            exit_code,
+            output,
+            is_error,
+            ev_actor,
+            inp,
+            edited_paths,
+        ) = row
         ev = Event(0, EventKind(kind), _str(text), _opt(ts), _opt(tool), _opt(path))
         ev.action = None if action is None else _ACTIONS[action]
         ev.exit_code = None if exit_code is None else _signed_int(exit_code)
         ev.output, ev.actor, ev.input = _str(output), _str(ev_actor), _str(inp)
+        if not isinstance(edited_paths, list):
+            raise TypeError("expected a list")
+        ev.edited_paths = [_str(p) for p in edited_paths]
         if is_error is not None and not isinstance(is_error, bool):
             raise TypeError("expected a boolean")
         ev.is_error = is_error
@@ -429,6 +445,7 @@ def _encode(stream: _Stream, slim: bool) -> dict[str, Any]:
                 e.is_error,
                 e.actor,
                 e.input,
+                e.edited_paths,
             ]
             for e in st.events
         ],

@@ -394,3 +394,43 @@ def test_relative_and_absolute_paths_share_the_cache(
     assert fed == []  # cache hit despite loading relative first and absolute second
     monkeypatch.undo()
     assert loaded == claude.parse(path)
+
+
+def test_bash_edit_diff_round_trips_through_cache(tmp_path: Path, cache_dir: Path) -> None:
+    path = tmp_path / "diff.jsonl"
+    recs = [
+        {
+            "type": "assistant",
+            "sessionId": "s-diff",
+            "cwd": "/repo",
+            "timestamp": "2026-12-16T01:00:00Z",
+            "message": {
+                "id": "m1",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "t1",
+                        "name": "Bash",
+                        "input": {"command": "python patch.py"},
+                    }
+                ],
+            },
+        },
+        {
+            "type": "user",
+            "sessionId": "s-diff",
+            "cwd": "/repo",
+            "timestamp": "2026-12-16T01:00:01Z",
+            "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]},
+            "toolUseResult": {
+                "stdout": "ok",
+                "bashEditDiff": {"files": [{"filePath": "src/a.py"}, {"filePath": "src/b.py"}]},
+            },
+        },
+    ]
+    path.write_bytes(jsonl(recs))
+    first = assert_same(path, cache_dir)
+    assert first.commands()[0].edited_paths == ["src/a.py", "src/b.py"]
+    # Second load reads from cache and keeps edited_paths intact.
+    second = assert_same(path, cache_dir)
+    assert second.commands()[0].edited_paths == ["src/a.py", "src/b.py"]

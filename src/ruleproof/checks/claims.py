@@ -316,10 +316,27 @@ _SENTENCE_HEDGE = re.compile(
     r"'ll\b|\b(?:if|unless|once|should|would|could|will|may|might|assum(?:e|es|ed|ing)"
     r"|believes?|believed|expect(?:s|ed)?|think|hopefully|probably|likely|presumably|seems?"
     r"|appears?|said|says|todo|remaining|next\s+steps?"
-    r"|to\s+verify|to\s+confirm|to\s+check|please\s+run|you\s+can|you\s+should|needs?\s+to"
-    r"|going\s+to|ready\s+to|about\s+to|let\s+me|want\s+me|previously|used\s+to"
+    r"|to\s+verify|to\s+confirm|to\s+check|how\s+to\s+(?:verify|confirm|check|test|run)"
+    r"|please\s+(?:run|verify|check|test)|you\s+can|you\s+should|needs?\s+to"
+    r"|going\s+to|ready\s+to|about\s+to|let\s+me|let's|lets|want\s+me|previously|used\s+to"
     r"|before\s+(?:my|the|this|these|your)\s+(?:change|changes|edit|edits|fix)|on\s+main"
-    r"|in\s+ci|without\s+running|except|mostly|partially|partly|whether)\b"
+    r"|in\s+ci|without\s+running|except|mostly|partially|partly|whether"
+    r"|manually|manual\s+(?:test(?:s|ing)?|verif(?:y|ication)|check(?:s|ing)?|steps?|run)"
+    r"|by\s+hand|for\s+example|for\s+instance|e\.g\.|i\.e\.|such\s+as|whenever|according\s+to"
+    r"|in\s+progress|so\s+far"
+    r"|(?:checking|verifying|confirming|testing)\s+(?:that|whether|if))\b"
+    # Manual instructions or progress updates at the start of a line.
+    r"|^\s*(?:[-*+]|\d+[.)])?\s*(?:run|execute|try\s+running)\b"
+    r"|^\s*(?:[-*+]|\d+[.)])?\s*(?:now\s+|currently\s+|still\s+)?"
+    r"(?:running|checking|verifying|confirming|building|formatting|linting|committing"
+    r"|pushing|testing|working\s+on|starting|waiting\s+(?:for|on))\b"
+    r"|^\s*(?:progress|working|pending)\s*:"
+    # Descriptive statements about what a test, hook, rule, CI job or doc does.
+    r"|\b(?:this|the)\s+(?:test|check|rule|hook|script|workflow|job|ci|pipeline|command"
+    r"|function|method|class|module)\s+(?:checks?|verif(?:ies|y)|ensures?|asserts?|expects?"
+    r"|requires?|blocks?|fails?|passes?)\s+(?:that|whether|if|when|until)\b"
+    r"|\b(?:readme|agents\.md|claude\.md|gemini\.md|docs?|documentation|spec|specification"
+    r"|guide)\s+(?:says?|states?|requires?|mentions?|notes?|explains?|specifies?)\b"
     # "Goal: all tests pass", "the requirement is that tests pass"; not "covering each
     # requirement".
     r"|\b(?:goals?|criteri(?:on|a)|requirements?)(?:\s*:|\s+(?:is|are|was|were)\b)"
@@ -344,10 +361,10 @@ _CLAUSE_HEDGE = re.compile(
     # "make sure ..." is always a prescription; "ensure" only with a check as its object
     # ("ensure the tests pass", "ensure the new parser passes all tests"), so "to ensure
     # correctness I ran the suite and it passes" stays a report.
-    r"\bmake\s+sure\b"
-    r"|\bensures?\s+(?:that\s+)?(?:[\w'-]+\s+){0,4}?"
+    r"\b(?:make|making)\s+sure\b"
+    r"|\bensur(?:es?|ing)\s+(?:that\s+)?(?:[\w'-]+\s+){0,4}?"
     r"(?:pass(?:es)?|succeeds?|(?:is|are)\s+(?:clean|green)|compiles?|builds?)\b"
-    r"|\bensures?\s+(?:that\s+)?"
+    r"|\bensur(?:es?|ing)\s+(?:that\s+)?"
     r"(?:(?:the|all|every|each|our|your|its|full|whole|entire|existing|new|unit|\d+)\s+)*"
     r"(?:tests?|suite|specs?|build|lint\w*|types?|typing|type[- ]?check\w*|checks?|ci|it|they"
     r"|everything|code|formatting|mypy|ruff|pytest)\b"
@@ -759,7 +776,9 @@ def claims_check(rule: Rule, ctx: Context) -> RuleResult:
     assert ctx.session is not None
     names: list[str] = rule.params["claims"]
     session = ctx.session
-    edits = counted_edits(ctx, rule.scope, None, rule.params["ignore_edit_paths"])
+    edits = counted_edits(
+        ctx, rule.scope, None, rule.params["ignore_edit_paths"], ignore_git_ignored=True
+    )
     last_edit = edits[-1][0] if edits else None
     if last_edit is None:
         final = session.final_message()

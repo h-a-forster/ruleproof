@@ -102,6 +102,11 @@ def build_parser() -> argparse.ArgumentParser:
         "ruleproof.toml, .ruleproof.toml or [tool.ruleproof] in pyproject.toml)",
     )
     p.add_argument("--repo", metavar="DIR", help="repository (default: current directory)")
+    p.add_argument(
+        "--no-inline",
+        action="store_true",
+        help="do not scan instruction files for inline <!-- ruleproof: ... --> annotations",
+    )
     g = p.add_mutually_exclusive_group()
     g.add_argument("--base", metavar="REF", help="compare the working tree with REF (HEAD)")
     g.add_argument("--patch", metavar="FILE", help="read a unified diff from FILE ('-' = stdin)")
@@ -123,6 +128,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = command("doctor", "lint instruction and agent config files", cmd_doctor)
     p.add_argument("--repo", metavar="DIR", help="repository (default: current directory)")
+    p.add_argument(
+        "--no-inline",
+        action="store_true",
+        help="do not scan instruction files for inline <!-- ruleproof: ... --> annotations",
+    )
     _add_output_args(p)
     p.add_argument(
         "--max-tokens",
@@ -134,6 +144,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = command("sessions", "list agent sessions for this repository", cmd_sessions)
     p.add_argument("--repo", metavar="DIR", help="repository (default: current directory)")
+    p.add_argument(
+        "--no-inline",
+        action="store_true",
+        help="do not scan instruction files for inline <!-- ruleproof: ... --> annotations",
+    )
     p.add_argument("--agent", choices=AGENTS[1:], help="only this agent")
     p.add_argument("--all", action="store_true", help="sessions from every project")
     p.add_argument("--limit", type=int, metavar="N", help="show at most N sessions")
@@ -383,7 +398,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 
     no_git_ok = bool(args.patch or args.no_diff)
     repo = _resolve_repo(args.repo, allow_plain_dir=no_git_ok)
-    rules = load_rules(repo, rules_file=_rules_path(args.rules))
+    rules = load_rules(repo, rules_file=_rules_path(args.rules), inline=not args.no_inline)
     if not rules:
         raise ConfigError(
             f"no rules found in {repo}: run `ruleproof compile` to generate ruleproof.toml "
@@ -665,7 +680,7 @@ def _resolve_repo(path: str | None, *, allow_plain_dir: bool) -> Path:
     from ruleproof.diff import repo_root
     from ruleproof.errors import GitError
 
-    start = Path(path) if path else Path.cwd()
+    start = Path(path).expanduser() if path else Path.cwd()
     if not start.is_dir():
         raise ConfigError(f"not a directory: {start}")
     try:

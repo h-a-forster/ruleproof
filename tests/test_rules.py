@@ -518,3 +518,50 @@ def test_inline_annotation_preserves_backticks_in_values() -> None:
     (r,) = parse_inline(md, "AGENTS.md")
     assert r.id == "no-bt"
     assert validate(r).params["pattern"] == "`rm -rf`"
+
+
+@pytest.mark.parametrize("pattern", ["huge/", "huge/**"])
+def test_find_instruction_files_prunes_excluded_dirs_during_walk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pattern: str
+) -> None:
+    import os
+
+    from ruleproof.instructions import find_instruction_files
+
+    (tmp_path / "AGENTS.md").write_text("# Root\n", encoding="utf-8")
+    (tmp_path / "huge" / "nested").mkdir(parents=True)
+    (tmp_path / "huge" / "nested" / "AGENTS.md").write_text("# Excluded\n", encoding="utf-8")
+    (tmp_path / "keep").mkdir()
+    (tmp_path / "keep" / "AGENTS.md").write_text("# Keep\n", encoding="utf-8")
+
+    visited: list[str] = []
+    real_walk = os.walk
+
+    def spying_walk(top: object, *args: object, **kwargs: object) -> object:
+        for dirpath, dirnames, filenames in real_walk(top, *args, **kwargs):  # type: ignore[arg-type]
+            visited.append(Path(dirpath).relative_to(tmp_path).as_posix())
+            yield dirpath, dirnames, filenames
+
+    monkeypatch.setattr(os, "walk", spying_walk)
+    found = [
+        p.relative_to(tmp_path).as_posix()
+        for p in find_instruction_files(tmp_path, exclude=[pattern])
+    ]
+    assert found == ["AGENTS.md", "keep/AGENTS.md"]
+    assert all(not v.startswith("huge") for v in visited)
+
+
+def test_find_instruction_files_short_circuits_catchall_exclude(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    from ruleproof.instructions import find_instruction_files
+
+    (tmp_path / "AGENTS.md").write_text("# Root\n", encoding="utf-8")
+
+    def boom(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("os.walk should not run when exclude matches everything")
+
+    monkeypatch.setattr(os, "walk", boom)
+    assert find_instruction_files(tmp_path, exclude=["**"]) == []
